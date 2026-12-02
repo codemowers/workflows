@@ -6,7 +6,8 @@ job.
 
 - `oci-image.yaml` builds an image on every call. For `v*` tags it pushes
   `ghcr.io/<owner>/<image>` tagged with the commit SHA and release tag; `main`
-  also tags `latest` locally. Single-platform builds are scanned with Trivy.
+  also tags `latest` locally. Images default to linux/amd64 and linux/arm64;
+  the amd64 variant is scanned with Trivy.
 - `helm-chart.yaml` lints and renders the chart on every call. For
   `vMAJOR.MINOR.PATCH[-PRERELEASE]` tags it replaces each `image: NAME:latest`
   values line with the release digest, sets `imageRegistry: ghcr.io/<owner>`

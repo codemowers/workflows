@@ -14,10 +14,14 @@ on:
       images:
         description: >-
           Space-separated image names under ghcr.io/<owner>/. Each values line
-          `image: NAME:latest` becomes `image: NAME@DIGEST`, and imageRegistry
-          is set to ghcr.io/<owner>.
+          `image: NAME:latest` becomes `image: NAME@DIGEST`, and the registry
+          key is set to ghcr.io/<owner>.
         type: string
         required: true
+      registry-key:
+        description: Top-level values key that holds the registry prefix
+        type: string
+        default: imageRegistry
       template-args:
         description: Newline-separated extra argument sets for helm template checks
         type: string
@@ -33,6 +37,7 @@ jobs:
     env:
       CHART: ${{ inputs.chart }}
       IMAGES: ${{ inputs.images }}
+      REGISTRY_KEY: ${{ inputs.registry-key }}
       TEMPLATE_ARGS: ${{ inputs.template-args }}
       OWNER: ${{ github.repository_owner }}
       PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') }}
@@ -70,7 +75,11 @@ jobs:
           work="$RUNNER_TEMP/chart"
           mkdir -p "$work" "$RUNNER_TEMP/package"
           cp -R "$CHART/." "$work/"
-          sed -i "s|^imageRegistry:.*|imageRegistry: ghcr.io/${OWNER}|" "$work/values.yaml"
+          sed -i -E "s|^${REGISTRY_KEY}:.*|${REGISTRY_KEY}: ghcr.io/${OWNER}|" "$work/values.yaml"
+          grep -qx "${REGISTRY_KEY}: ghcr.io/${OWNER}" "$work/values.yaml" || {
+            echo "values.yaml has no top-level ${REGISTRY_KEY}" >&2
+            exit 1
+          }
           for name in $IMAGES; do
             reference="$(cat "release-images/$name")"
             digest="${reference#"$name"@}"

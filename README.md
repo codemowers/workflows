@@ -1,7 +1,7 @@
 # Shared workflows
 
 Reusable GitHub Actions workflows for Codemowers projects. Call them from a
-tagged version, for example `@v2`, and grant `packages: write` to the calling
+tagged version, for example `@v2.1.0`, and grant `packages: write` to the calling
 job.
 
 - `oci-image.yaml` builds linux/amd64 and linux/arm64 on native runners and
@@ -15,6 +15,10 @@ job.
   tag, to `oci://ghcr.io/<owner>/charts`. Keep `Chart.yaml` at a placeholder
   version such as `0.1.0` in Git.
 
+Optional inputs: `labels` adds OCI labels, `fail-on-severity` (for example
+`HIGH,CRITICAL`) fails builds with fixable vulnerabilities, and `registry-key`
+names the chart's registry values key (default `imageRegistry`).
+
 Several images: call `oci-image.yaml` once per image, for example from a
 matrix job, and list them all in `images`.
 
@@ -25,17 +29,18 @@ jobs:
     steps: []  # project tests
   image:
     needs: checks
-    uses: codemowers/workflows/.github/workflows/oci-image.yaml@v2
+    uses: codemowers/workflows/.github/workflows/oci-image.yaml@v2.1.0
     permissions: {contents: read, packages: write}
     with:
       image: example
   chart:
     needs: image
-    uses: codemowers/workflows/.github/workflows/helm-chart.yaml@v2
+    uses: codemowers/workflows/.github/workflows/helm-chart.yaml@v2.1.0
     permissions: {contents: read, packages: write}
     with:
       images: example
 ```
 
-Action and Helm versions are pinned here. Release changes under a new tag;
-callers move to it once a tagged release has published cleanly.
+Action and Helm versions are pinned here. Release changes under a new
+immutable tag; callers move to it once a tagged release has published
+cleanly.

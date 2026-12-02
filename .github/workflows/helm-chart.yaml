@@ -1,7 +1,9 @@
 name: Helm chart
 
 # Validates the chart on every call. For vMAJOR.MINOR.PATCH[-PRERELEASE] tags
-# it pins the tag's images by digest and pushes oci://ghcr.io/<owner>/charts.
+# it pins the image index digests recorded by oci-image.yaml in this run and
+# pushes oci://ghcr.io/<owner>/charts. Chart.yaml stays at a placeholder
+# version in Git; the release tag sets version and appVersion.
 on:
   workflow_call:
     inputs:
@@ -48,19 +50,18 @@ jobs:
             # shellcheck disable=SC2086
             helm template release "$CHART" --namespace chart-review $args >/dev/null
           done <<< "$TEMPLATE_ARGS"
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/download-artifact@v8
         if: env.PUBLISH == 'true'
-      - name: Log in to GHCR
-        if: env.PUBLISH == 'true'
-        uses: docker/login-action@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          pattern: release-image-*
+          path: release-images
+          merge-multiple: true
       - name: Package and publish chart with release images
         if: env.PUBLISH == 'true'
         env:
           VERSION: ${{ github.ref_name }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
         run: |
           if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "Release tags must be vMAJOR.MINOR.PATCH[-PRERELEASE]: $VERSION" >&2
@@ -71,8 +72,9 @@ jobs:
           cp -R "$CHART/." "$work/"
           sed -i "s|^imageRegistry:.*|imageRegistry: ghcr.io/${OWNER}|" "$work/values.yaml"
           for name in $IMAGES; do
-            digest="$(docker buildx imagetools inspect "ghcr.io/${OWNER}/${name}:${VERSION}" | awk '/Digest:/ { print $2; exit }')"
-            test -n "$digest"
+            reference="$(cat "release-images/$name")"
+            digest="${reference#"$name"@}"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No release digest for $name: $reference" >&2; exit 1; }
             sed -i -E "s|^([[:space:]]*image:[[:space:]]*)${name}:latest[[:space:]]*$|\1${name}@${digest}|" "$work/values.yaml"
             grep -Eq "^[[:space:]]*image:[[:space:]]*${name}@${digest}$" "$work/values.yaml" || {
               echo "values.yaml has no 'image: ${name}:latest' line" >&2
@@ -81,4 +83,5 @@ jobs:
           done
           helm lint "$work" --strict
           helm package "$work" --destination "$RUNNER_TEMP/package" --version "${VERSION#v}" --app-version "$VERSION"
+          printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GHCR_USER" --password-stdin
           helm push "$RUNNER_TEMP"/package/*.tgz "oci://ghcr.io/${OWNER}/charts"

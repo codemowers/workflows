@@ -1,17 +1,22 @@
 # Shared workflows
 
 Reusable GitHub Actions workflows for Codemowers projects. Call them from a
-tagged version, for example `@v1`, and grant `packages: write` to the calling
+tagged version, for example `@v2`, and grant `packages: write` to the calling
 job.
 
-- `oci-image.yaml` builds an image on every call. For `v*` tags it pushes
-  `ghcr.io/<owner>/<image>` tagged with the commit SHA and release tag; `main`
-  also tags `latest` locally. Images default to linux/amd64 and linux/arm64;
-  the amd64 variant is scanned with Trivy.
+- `oci-image.yaml` builds linux/amd64 and linux/arm64 on native runners and
+  scans both with Trivy. For `v*` tags it pushes each architecture by digest,
+  joins the digests into an image index tagged with the release tag and commit
+  SHA, and records `NAME@DIGEST` for the chart.
 - `helm-chart.yaml` lints and renders the chart on every call. For
   `vMAJOR.MINOR.PATCH[-PRERELEASE]` tags it replaces each `image: NAME:latest`
-  values line with the release digest, sets `imageRegistry: ghcr.io/<owner>`
-  and pushes the chart to `oci://ghcr.io/<owner>/charts`.
+  values line with the image index digest from the same run, sets
+  `imageRegistry: ghcr.io/<owner>`, and pushes the chart, versioned from the
+  tag, to `oci://ghcr.io/<owner>/charts`. Keep `Chart.yaml` at a placeholder
+  version such as `0.1.0` in Git.
+
+Several images: call `oci-image.yaml` once per image, for example from a
+matrix job, and list them all in `images`.
 
 ```yaml
 jobs:
@@ -20,18 +25,17 @@ jobs:
     steps: []  # project tests
   image:
     needs: checks
-    uses: codemowers/workflows/.github/workflows/oci-image.yaml@v1
+    uses: codemowers/workflows/.github/workflows/oci-image.yaml@v2
     permissions: {contents: read, packages: write}
     with:
       image: example
   chart:
     needs: image
-    uses: codemowers/workflows/.github/workflows/helm-chart.yaml@v1
+    uses: codemowers/workflows/.github/workflows/helm-chart.yaml@v2
     permissions: {contents: read, packages: write}
     with:
       images: example
 ```
 
-Action and Helm versions are pinned here. After changing them, move the
-major tag (`git tag -f v1 && git push -f origin v1`) once a caller's tagged
-release has published cleanly.
+Action and Helm versions are pinned here. Release changes under a new tag;
+callers move to it once a tagged release has published cleanly.

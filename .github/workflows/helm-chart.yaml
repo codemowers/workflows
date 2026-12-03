@@ -14,12 +14,14 @@ on:
       images:
         description: >-
           Space-separated image names under ghcr.io/<owner>/. Each values line
-          `image: NAME:latest` becomes `image: NAME@DIGEST`, and the registry
-          key is set to ghcr.io/<owner>.
+          `image: NAME` or `image: NAME:latest` (any key ending in image or
+          Image) becomes `image: NAME@DIGEST`, and the registry key is set to
+          ghcr.io/<owner>. With an empty registry-key the full reference
+          ghcr.io/<owner>/NAME@DIGEST is written instead.
         type: string
         required: true
       registry-key:
-        description: Top-level values key that holds the registry prefix
+        description: Top-level values key that holds the registry prefix, or empty for full references
         type: string
         default: imageRegistry
       template-args:
@@ -75,18 +77,23 @@ jobs:
           work="$RUNNER_TEMP/chart"
           mkdir -p "$work" "$RUNNER_TEMP/package"
           cp -R "$CHART/." "$work/"
-          sed -i -E "s|^${REGISTRY_KEY}:.*|${REGISTRY_KEY}: ghcr.io/${OWNER}|" "$work/values.yaml"
-          grep -qx "${REGISTRY_KEY}: ghcr.io/${OWNER}" "$work/values.yaml" || {
-            echo "values.yaml has no top-level ${REGISTRY_KEY}" >&2
-            exit 1
-          }
+          prefix=''
+          if [ -n "$REGISTRY_KEY" ]; then
+            sed -i -E "s|^${REGISTRY_KEY}:.*|${REGISTRY_KEY}: ghcr.io/${OWNER}|" "$work/values.yaml"
+            grep -qx "${REGISTRY_KEY}: ghcr.io/${OWNER}" "$work/values.yaml" || {
+              echo "values.yaml has no top-level ${REGISTRY_KEY}" >&2
+              exit 1
+            }
+          else
+            prefix="ghcr.io/${OWNER}/"
+          fi
           for name in $IMAGES; do
             reference="$(cat "release-images/$name")"
             digest="${reference#"$name"@}"
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No release digest for $name: $reference" >&2; exit 1; }
-            sed -i -E "s|^([[:space:]]*image:[[:space:]]*)${name}:latest[[:space:]]*$|\1${name}@${digest}|" "$work/values.yaml"
-            grep -Eq "^[[:space:]]*image:[[:space:]]*${name}@${digest}$" "$work/values.yaml" || {
-              echo "values.yaml has no 'image: ${name}:latest' line" >&2
+            sed -i -E "s|^([[:space:]]*[A-Za-z]*[Ii]mage:[[:space:]]*)\"?${name}(:latest)?\"?[[:space:]]*$|\1${prefix}${name}@${digest}|" "$work/values.yaml"
+            grep -Eq "^[[:space:]]*[A-Za-z]*[Ii]mage:[[:space:]]*${prefix}${name}@${digest}$" "$work/values.yaml" || {
+              echo "values.yaml has no 'image: ${name}' or 'image: ${name}:latest' line" >&2
               exit 1
             }
           done
@@ -94,3 +101,11 @@ jobs:
           helm package "$work" --destination "$RUNNER_TEMP/package" --version "${VERSION#v}" --app-version "$VERSION"
           printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GHCR_USER" --password-stdin
           helm push "$RUNNER_TEMP"/package/*.tgz "oci://ghcr.io/${OWNER}/charts"
+          mkdir -p dist && cp "$RUNNER_TEMP"/package/*.tgz dist/
+      # The packaged chart, for callers that attach it to a GitHub release.
+      - uses: actions/upload-artifact@v7
+        if: env.PUBLISH == 'true'
+        with:
+          name: helm-chart
+          path: dist/*.tgz
+          if-no-files-found: error

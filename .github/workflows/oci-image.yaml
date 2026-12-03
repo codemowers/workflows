@@ -27,6 +27,14 @@ on:
         description: Extra OCI labels, one key=value per line
         type: string
         default: ''
+      submodules:
+        description: actions/checkout submodules setting
+        type: string
+        default: 'false'
+      no-cache:
+        description: Rebuild every layer, for images whose content must be current
+        type: boolean
+        default: false
       fail-on-severity:
         description: Fail on fixable vulnerabilities of these Trivy severities, e.g. HIGH,CRITICAL
         type: string
@@ -63,6 +71,8 @@ jobs:
         ${{ inputs.labels }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: ${{ inputs.submodules }}
       - uses: docker/setup-buildx-action@v4
       - name: Build
         uses: docker/build-push-action@v7
@@ -74,10 +84,11 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           pull: true
           load: true
+          no-cache: ${{ inputs.no-cache }}
           tags: ${{ env.IMAGE }}:${{ github.sha }}-${{ matrix.arch }}
           labels: ${{ env.LABELS }}
-          cache-from: type=gha,scope=${{ inputs.image }}-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ inputs.image }}-${{ matrix.arch }}
+          cache-from: ${{ !inputs.no-cache && format('type=gha,scope={0}-{1}', inputs.image, matrix.arch) || '' }}
+          cache-to: ${{ !inputs.no-cache && format('type=gha,mode=max,scope={0}-{1}', inputs.image, matrix.arch) || '' }}
       - name: Scan image vulnerabilities
         uses: aquasecurity/trivy-action@v0.36.0
         with:
